@@ -12,6 +12,46 @@ const (
 	MIN_COMMIT_COUNT = 100
 )
 
+type OrderProducer struct {
+	producer   *kafka.Producer
+	topic      string
+	deliveryCh chan kafka.Event
+}
+
+func NewOrderProducer(p *kafka.Producer, topic string) *OrderProducer {
+	return &OrderProducer{
+		producer:   p,
+		topic:      topic,
+		deliveryCh: make(chan kafka.Event, 10000),
+	}
+}
+
+func (op *OrderProducer) produceOrder(orderType string, size int) error {
+	var (
+		format  = fmt.Sprintf("%s - %d", orderType, size)
+		payload = []byte(format)
+	)
+
+	err := op.producer.Produce(
+		&kafka.Message{
+			TopicPartition: kafka.TopicPartition{
+				Topic:     &op.topic,
+				Partition: kafka.PartitionAny,
+			},
+			Value: payload,
+		},
+		op.deliveryCh,
+	)
+
+	if err != nil {
+		return err
+	}
+
+	e := <-op.deliveryCh
+	fmt.Printf("Produced %+v", e)
+	return nil
+}
+
 func main() {
 	p, err := kafka.NewProducer(&kafka.ConfigMap{
 		"bootstrap.servers": "localhost:9092",
@@ -61,23 +101,5 @@ func main() {
 		}
 	}()
 
-	deliveryChan := make(chan kafka.Event, 10000)
-
-	for {
-		topic := TOPIC
-		err = p.Produce(&kafka.Message{
-			TopicPartition: kafka.TopicPartition{Topic: &topic, Partition: kafka.PartitionAny},
-			Value:          []byte("test-data"),
-		},
-			deliveryChan,
-		)
-
-		if err != nil {
-			fmt.Printf("Failed to produce: %s\n", err)
-			os.Exit(1)
-		}
-
-		e := <-deliveryChan
-		fmt.Printf("DELIVERY_CHAN: %+v\n", e)
-	}
+	_ = NewOrderProducer(p, "test-topic")
 }
