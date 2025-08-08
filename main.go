@@ -2,7 +2,9 @@ package main
 
 import (
 	"fmt"
+	"log"
 	"os"
+	"time"
 
 	"github.com/confluentinc/confluent-kafka-go/kafka"
 )
@@ -39,6 +41,7 @@ func (op *OrderProducer) produceOrder(orderType string, size int) error {
 				Partition: kafka.PartitionAny,
 			},
 			Value: payload,
+			// Key:   []byte("test-key"),
 		},
 		op.deliveryCh,
 	)
@@ -48,7 +51,7 @@ func (op *OrderProducer) produceOrder(orderType string, size int) error {
 	}
 
 	e := <-op.deliveryCh
-	fmt.Printf("Produced %+v", e)
+	fmt.Printf("Produced %+v\n", e)
 	return nil
 }
 
@@ -64,42 +67,13 @@ func main() {
 		os.Exit(1)
 	}
 
-	go func() {
-		consumer, err := kafka.NewConsumer(&kafka.ConfigMap{
-			"bootstrap.servers": "localhost:9092",
-			"group.id":          "foo",
-			"auto.offset.reset": "smallest",
-		})
+	op := NewOrderProducer(p, "test-topic")
 
-		if err != nil {
-			fmt.Printf("Failed to consume: %s\n", err)
-			os.Exit(1)
+	for i := range 1_000 {
+		if err := op.produceOrder("market", i+1); err != nil {
+			log.Fatal(err)
 		}
 
-		err = consumer.Subscribe(TOPIC, nil)
-		if err != nil {
-			fmt.Printf("Failed to subscribe: %s\n", err)
-			os.Exit(1)
-		}
-
-		msgCount := 0
-		for {
-			ev := consumer.Poll(100)
-			switch e := ev.(type) {
-			case *kafka.Message:
-				msgCount += 1
-				if msgCount%MIN_COMMIT_COUNT == 0 {
-					consumer.Commit()
-				}
-				fmt.Printf("Consumed message from the queue %s: %s\n", e.TopicPartition, string(e.Value))
-
-			case kafka.PartitionEOF:
-				fmt.Printf("Reached %v\n", e)
-			case kafka.Error:
-				fmt.Fprintf(os.Stderr, "Error: %v\n", e)
-			}
-		}
-	}()
-
-	_ = NewOrderProducer(p, "test-topic")
+		time.Sleep(time.Second * 2)
+	}
 }
